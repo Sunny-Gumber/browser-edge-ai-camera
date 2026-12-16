@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ask Your Camera — Edge Face ID, Vision AI & Privacy Shield</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23071318'/%3E%3Crect x='10' y='18' width='44' height='32' rx='7' fill='none' stroke='%2338e8ff' stroke-width='4'/%3E%3Ccircle cx='32' cy='34' r='9' fill='none' stroke='%2338e8ff' stroke-width='4'/%3E%3Ccircle cx='32' cy='34' r='3' fill='%2338e8ff'/%3E%3Cpath d='M23 18l3-5h12l3 5' fill='none' stroke='%2338e8ff' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js"></script>
+</head>
+<body>
+
+  <header>
+    <div>
+      <h1>Ask Your Camera — Edge Face ID, Vision AI &amp; Privacy Shield</h1>
+      <p>100% in-browser • Zero backend • Live Camera &amp; Image Upload • Under-the-hood AI X-Ray</p>
+    </div>
+    <div class="header-badges">
+      <span id="profileBadge" class="badge">Detecting device...</span>
+      <span id="statusBadge" class="badge">Loading Face AI...</span>
+      <span id="vlmBadge" class="badge" style="color:var(--muted);">Scene AI: Not Loaded</span>
+    </div>
+  </header>
+
+  <!-- Live 5-Stage Edge AI Pipeline Strip -->
+  <section class="panel pipeline-strip-panel" aria-label="Live Edge AI Pipeline">
+    <div class="pipeline-strip">
+      <button type="button" id="pipeStage1" class="pipe-stage" data-stage="1">
+        <span class="pipe-num">1. Input Source</span>
+        <strong id="pipeMetric1" class="pipe-metric">Idle</strong>
+      </button>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" id="pipeStage2" class="pipe-stage" data-stage="2">
+        <span class="pipe-num">2. SSD Face Detect</span>
+        <strong id="pipeMetric2" class="pipe-metric">Idle</strong>
+      </button>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" id="pipeStage3" class="pipe-stage" data-stage="3">
+        <span class="pipe-num">3. 68-Pt &amp; Yaw</span>
+        <strong id="pipeMetric3" class="pipe-metric">Idle</strong>
+      </button>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" id="pipeStage4" class="pipe-stage selected-stage" data-stage="4">
+        <span class="pipe-num">4. 128-D Match / Mask</span>
+        <strong id="pipeMetric4" class="pipe-metric">Idle</strong>
+      </button>
+      <span class="pipe-arrow" aria-hidden="true">→</span>
+      <button type="button" id="pipeStage5" class="pipe-stage" data-stage="5">
+        <span class="pipe-num">5. Router &amp; Local VLM</span>
+        <strong id="pipeMetric5" class="pipe-metric">Idle</strong>
+      </button>
+    </div>
+    <div id="pipeTakeaway" class="pipe-takeaway">
+      Click any stage above to see how each part of the pipeline works.
+    </div>
+  </section>
+
+  <main class="layout">
+    <!-- Left Column: Camera + Ask Your Camera (VLM) -->
+    <div class="left-stack">
+      <section class="panel">
+        <div class="panel-title">
+          <span>Live Camera &amp; Photo Feed</span>
+          <span id="perfStats" style="font-size:0.76rem; color:var(--muted);">Idle</span>
+        </div>
+
+        <div class="viewport">
+          <video id="video" autoplay muted playsinline class="mirrored"></video>
+          <canvas id="imageCanvas" class="source-image-canvas" style="display:none;"></canvas>
+          <canvas id="overlay"></canvas>
+          <div id="hudGuide" class="hud-guide"></div>
+          <div id="hudCaption" class="hud-caption"></div>
+        </div>
+
+        <div class="controls">
+          <button id="startBtn" class="primary" disabled>Start Front Camera</button>
+          <button id="uploadImgBtn" disabled title="Test Face ID, 68-pt landmarks, Privacy Blur &amp; Scene AI on any photo">Upload Image</button>
+          <input id="imageUploadInput" type="file" accept="image/*" hidden />
+          <button id="flipBtn" disabled>Switch to Rear</button>
+          <button id="stopBtn" disabled>Stop Camera</button>
+          <button id="rescanBtn" disabled>Re-scan Face</button>
+          <button id="privacyBlurBtn" disabled title="Blur unmatched/unknown faces in real time and before VLM">Privacy Blur: OFF</button>
+          <button id="xrayOverlayBtn" class="active-toggle" title="Toggle 68-point facial landmarks, yaw vectors, coordinates &amp; IoU on feed">X-Ray Overlay: ON</button>
+        </div>
+
+        <div class="slider-row">
+          <label for="thresholdSlider">Face Match Threshold:</label>
+          <input id="thresholdSlider" type="range" min="0.32" max="0.65" step="0.02" value="0.48" />
+          <strong id="thresholdVal" style="color:var(--accent);">0.48</strong>
+        </div>
+        <div id="thresholdTradeoff" class="threshold-tradeoff"></div>
+      </section>
+
+      <!-- Scene AI & Verified Q&A -->
+      <section class="panel">
+        <div class="panel-title">
+          <span>Ask Your Camera — Activity &amp; Live Streaming Q&amp;A</span>
+          <span id="vlmPerf" style="font-size:0.74rem; color:var(--muted);">Adaptive Edge Mode</span>
+        </div>
+
+        <div class="controls" style="margin-top:0;">
+          <select id="modelSelect" title="Select local Vision-Language Model">
+            <option value="HuggingFaceTB/SmolVLM-256M-Instruct">SmolVLM-256M (Fast / Mobile, ~220 MB)</option>
+            <option value="HuggingFaceTB/SmolVLM-500M-Instruct">SmolVLM-500M (Desktop / Sharper, ~400 MB)</option>
+          </select>
+          <button id="loadVlmBtn" class="primary">Load Scene AI</button>
+          <button id="scanSceneBtn" disabled>Scan Activity</button>
+          <button id="autoScanBtn" disabled>Auto-Scan: OFF</button>
+          <button id="speakBtn">Voice: OFF</button>
+        </div>
+
+        <div id="vlmLoadBar" class="vlm-load-bar">
+          <div class="vlm-load-text">
+            <span id="vlmLoadStatus">Initializing worker...</span>
+            <strong id="vlmLoadPct" style="color:var(--accent);">0%</strong>
+          </div>
+          <div class="bar-track" style="margin:0;">
+            <div id="vlmLoadFill" class="bar-fill" style="width:0%; background:var(--accent);"></div>
+          </div>
+        </div>
+
+        <div class="ask-row">
+          <input id="vlmPromptInput" type="text" placeholder="Ask once (e.g., Who am I? / What is in the background? / What am I wearing?)" disabled />
+          <button id="askBtn" class="primary" disabled>Ask Once</button>
+        </div>
+
+        <div class="quick-chips" id="quickChips">
+          <button type="button" class="chip-btn" data-q="Who am I?" disabled>Who am I?</button>
+          <button type="button" class="chip-btn" data-q="What am I wearing?" disabled>What am I wearing?</button>
+          <button type="button" class="chip-btn" data-q="What am I holding?" disabled>What am I holding?</button>
+          <button type="button" class="chip-btn" data-q="What is in the background?" disabled>What is in the background?</button>
+          <button type="button" class="chip-btn" data-q="Who is in the database?" disabled>Who is in the DB?</button>
+        </div>
+
+        <div class="vlm-result-box">
+          <div class="vlm-result-meta">
+            <span id="vlmIdentityTag">Active Identity: Unknown</span>
+            <span id="vlmLatencyTag">Waiting for camera or uploaded photo</span>
+          </div>
+          <div id="vlmAnswer" class="vlm-answer">
+            Start the camera or upload a photo to test Face ID, 68-pt landmarks, Privacy Blur, and instant identity Q&amp;A, or load Scene AI for live streaming visual answers.
+          </div>
+          <div id="activityLog" class="activity-log" style="display:none;"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Right Column: Persistent Sidebar -->
+    <aside class="panel">
+      <div class="sidebar-section">
+        <div class="panel-title">
+          <span>Captured Face &amp; Match Window</span>
+          <span id="lockBadge" style="font-size:0.74rem; color:var(--muted);">Waiting for face</span>
+        </div>
+        <div id="liveMatchSlot">
+          <div class="empty-state">Start the camera or upload a photo. The primary detected face will be cropped and locked here.</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section" style="margin-bottom:0;">
+        <div class="panel-title">
+          <span>Local Face DB (<span id="dbCount">0</span> people)</span>
+          <button id="clearDbBtn" class="danger" style="padding:4px 8px; min-height:28px; font-size:0.72rem;">Clear DB</button>
+        </div>
+        <div id="dbList" class="db-grid"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Behind the Scenes: Live Edge AI X-Ray Lab -->
+  <section class="panel xray-panel" aria-label="Behind the Scenes AI X-Ray Inspector">
+    <div class="panel-title" style="margin-bottom:0;">
+      <div>
+        <span>Behind the Scenes: Live Edge AI X-Ray</span>
+        <span class="xray-subtitle">Live internals: 128-D face vectors, coordinates, IoU tracker, sharpness burst, motion gate &amp; VLM router</span>
+      </div>
+      <button type="button" id="toggleXrayPanelBtn" class="active-toggle" style="padding:5px 10px; min-height:30px; font-size:0.75rem;">Hide Inspector</button>
+    </div>
+
+    <div id="xrayPanelBody" class="xray-body">
+      <div class="xray-grid">
+        <!-- Card 1: 128-D Biometric Fingerprint -->
+        <div class="xray-card">
+          <div class="xray-card-head">
+            <strong>128-D Face Vector ("Biometric DNA")</strong>
+            <span class="xray-pill">ResNet-34 Float32Array</span>
+          </div>
+          <canvas id="dnaCanvas" class="dna-canvas" width="960" height="152"></canvas>
+          <div id="dnaEquation" class="dna-equation">Start the camera or upload an image to inspect live 128-D face vectors.</div>
+          <div id="dnaMeta" class="xray-subnote">128 floating-point dimensions • Euclidean distance comparison</div>
+        </div>
+
+        <!-- Card 2: Detection Coordinates, Pose & Tracker Telemetry -->
+        <div class="xray-card">
+          <div class="xray-card-head">
+            <strong>Detection Coordinates, Yaw &amp; IoU Tracker</strong>
+            <span class="xray-pill">SSD + 68 Landmarks</span>
+          </div>
+          <div class="telemetry-grid">
+            <div class="tele-item"><span>Bounding Box</span><strong id="xrayCoords">Waiting for input</strong></div>
+            <div class="tele-item"><span>SSD Confidence</span><strong id="xrayConf">—</strong></div>
+            <div class="tele-item"><span>Min Pixel Gate</span><strong id="xraySizeGate">—</strong></div>
+            <div class="tele-item"><span>Head Pose / Yaw</span><strong id="xrayYaw">—</strong></div>
+            <div class="tele-item"><span>IoU Track Continuity</span><strong id="xrayIoU">—</strong></div>
+            <div class="tele-item"><span>Scene Face Count</span><strong id="xrayFaces">0 faces</strong></div>
+          </div>
+        </div>
+
+        <!-- Card 3: What the VLM Actually Saw + Sharpness Burst + Motion Gate -->
+        <div class="xray-card">
+          <div class="xray-card-head">
+            <strong>What the VLM Actually Saw &amp; Motion Gate</strong>
+            <span class="xray-pill">Laplacian + Diff Gate</span>
+          </div>
+          <div class="vlm-inspect-row">
+            <div class="vlm-thumb-wrap">
+              <img id="vlmPreviewImg" alt="Exact frame sent to SmolVLM" style="display:none;" />
+              <div id="vlmPreviewEmpty" class="vlm-thumb-empty">Run Scan Activity or ask a visual question to inspect the exact frame sent to SmolVLM</div>
+            </div>
+            <div class="vlm-inspect-details">
+              <div id="vlmPreviewMeta" class="xray-subnote" style="margin-top:0;">No VLM frame sent yet</div>
+              <div class="burst-label">Sharpness Burst Scores (Laplacian Variance):</div>
+              <div id="burstBars" class="burst-bars">
+                <span class="xray-subnote" style="margin-top:0;">Picks the sharpest of 3 frames (1 frame for uploaded photos)</span>
+              </div>
+              <div class="motion-box">
+                <div class="motion-head">
+                  <span>Auto-Scan Motion Gate</span>
+                  <strong id="motionDiffVal" style="color:var(--accent);">Δ 0.0 / 6.5</strong>
+                </div>
+                <div class="bar-track" style="margin:4px 0; height:6px;">
+                  <div id="motionBarFill" class="bar-fill" style="width:0%; background:var(--muted);"></div>
+                </div>
+                <div id="motionStatus" class="xray-subnote" style="margin-top:0;">Auto-Scan idle (live camera motion gate)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 4: Hybrid Router & Local VLM Internals -->
+        <div class="xray-card">
+          <div class="xray-card-head">
+            <strong>Hybrid Router &amp; Local VLM Internals</strong>
+            <span class="xray-pill">0ms DB vs q4 Worker</span>
+          </div>
+          <div id="routerBadge" class="route-pill">Route: Waiting for a question or scan</div>
+          <div id="routerPrompt" class="router-prompt">
+            Ask "Who am I?" to see the 0 ms deterministic Face-DB route, or ask a visual question to inspect the normalized SmolVLM prompt &amp; token speed.
+          </div>
+          <div id="routerStats" class="router-stats">
+            TTFT: — • Tokens/sec: — • Precision: q4 vision &amp; decoder
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
